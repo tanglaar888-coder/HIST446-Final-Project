@@ -86,6 +86,7 @@ tesseract::tesseract_download("tur")       # Turkish
 tesseract::tesseract_download("vie")       # Vietnamese
 tesseract::tesseract_download("fra")       # French (the Hanoi museums use it too)
 tesseract::tesseract_download("chi_tra")   # Chinese, traditional characters (Taiwan)
+tesseract::tesseract_download("tha") 
 ```
 
 **Check that it worked.** The list below should include `eng`, `kor`, `tur`, `vie`, `fra`, and `chi_tra`. These are the language parameters for the OCR engine.
@@ -801,7 +802,7 @@ long_results <- results_per_image %>%
 lang_counts <- long_results %>%
   filter(!is.na(text), text != "") %>%
   count(date_taken, language) %>%
-  complete(date_taken, language = c("English", "Turkish", "Korean"), fill = list(n = 0))
+  complete(date_taken, language = c("English", "Turkish", "Korean", "Thai"), fill = list(n = 0))
 
 lang_counts   # one row per date × language, with a column n
 ```
