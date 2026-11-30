@@ -908,4 +908,24 @@ cat("MUSEUM'S ENGLISH:\n", lowest$text_en, "\n\nDEEPL'S TRANSLATION OF THE LOCAL
 
 Read three panels with low overlap. Before you blame the museum, rule out OCR: open the photos. Then ask what the local-language version has that the English one doesn't: names, numbers, words like "martyr," "traitor," or "comfort women," or a different tone. Is there a pattern by museum? Write down two or three observations. They're the start of your Method Selection assignment.
 :::
+```{r}
+my_stopwords <- c("pee", "bee", "aes", "aaa", "pai", "les", "thi", "ere", "nee", "ees", "sss", "eae")   # word fragments from line breaks; add your own
 
+words <- tokens %>%
+  anti_join(stop_words, by = "word") %>%
+  filter(!str_detect(word, "\\d"),
+         str_length(word) >= 3,
+         !word %in% my_stopwords)
+
+words %>% count(word, sort = TRUE)
+```
+```{r}
+# Chunk 7
+dtm <- words %>%
+  add_count(word, name = "total") %>%   # how often each word appears in the corpus
+  filter(total >= 25) %>%
+  count(text_for_analysis, word) %>%
+  cast_dtm(text_for_analysis, word, n)
+
+dtm
+```
