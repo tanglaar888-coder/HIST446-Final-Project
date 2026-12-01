@@ -1,0 +1,588 @@
+---
+title: "HIST 446 The Past as Data: Comparing the Museums"
+subtitle: "Student: Aaron Tanglertpaibul"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    code-copy: true
+    embed-resources: true
+execute:
+  warning: false
+  cache: false
+---
+
+## Getting Started (November 30, 2026)
+
+Aaron,
+
+Your workspace turned your photos into data: it read each photo's date and location, found the museum, ran OCR, sorted every line by language, translated what needed translating, and saved the result as `data/tanglertpaibul/ocr_translation_metadata.csv`.
+
+This file is a companion that **starts where your workspace ends**. It reads that output table and does the analysis my comments on your Method Selection pointed to:
+
+1.  **What each museum's panels say, without counting anything twice** (Part 2).
+2.  **The words that set each museum apart from the others (TF-IDF)**, as side-by-side bar charts (Part 3).
+3.  **Your own word lists, counted museum by museum**: words about violence, about memory, and about groups of people (Part 4).
+4.  **Each museum's mission statement compared with its panels** (Part 5).
+5.  **A map of the museums** for your introduction (Part 6).
+6.  **Optional: a small database** of museums and the events they remember, and a chart of the two periods (Part 7).
+
+### After your first draft
+
+Your first draft used the topic model from the end of your workspace. That was the chart you had, and it already shows something real: the Busan museum's topics (forced, mobilization, mine, coal) stand apart from the others. But it also shows the problems Part 8 describes. Four of its twelve topics are mostly OCR fragments ("pee," "aaa," "sss"), and a topic model can't show which museum a topic belongs to. For your second draft, use this file instead:
+
+-   **Part 3 (TF-IDF)** and **Part 4 (your word lists)** answer the question your draft asks: which words set each museum apart, and how much each one speaks of violence, memory and people.
+-   **Part 2 now removes most OCR fragments** before anything is counted.
+-   **Part 5 is where your mission statements go.** You already quoted them in your draft, so save them as text files and compare them with the panels. Your question depends on this part.
+-   **If you translated some panels outside DeepL** (the Istanbul museum, for example), Part 1 shows how to add those translations.
+
+This file doesn't touch your photos, run OCR or call DeepL. So it runs much faster than your workspace file. It works with **any number of museums and any languages**: when you add photos and run your workspace again, run this file again and everything updates.
+
+### Before you start
+
+Run your workspace through Section 9, so that `ocr_translation_metadata.csv` exists, and check that the `museum` column has a name for every museum (workspace, Section 4).
+
+## 0. Your project folders
+
+This file uses the same folders as your workspace: it reads from `data/tanglertpaibul/` and saves to `output/tanglertpaibul/`. It adds `word-lists.csv` (Part 4), a `mission/` folder for mission statements (Part 5), and two optional things: `other-translations.csv`, for panels you translated outside DeepL (Part 1), and three small tables, `museums.csv`, `events.csv` and `museum_events.csv` (Part 7). All of these can be committed. Your photos stay off GitHub, as before.
+
+## 1. Packages, settings, and your table
+
+You installed all of these for your workspace and for Exercises 5 and 7.
+
+```{r}
+#| label: setup
+
+library(tidyverse)
+library(tidytext)   # words, stop words, TF-IDF (Exercise 5)
+library(leaflet)    # the map in Part 6 (Exercise 7)
+
+# ---- settings ----
+datadir <- "data/tanglertpaibul"            # your datasets
+outdir  <- "output/tanglertpaibul"          # your charts and writing
+
+table_file <- file.path(datadir, "ocr_translation_metadata.csv")   # from your workspace, Section 9
+has_table  <- file.exists(table_file)
+
+dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+
+has_table
+```
+
+`has_table` should say `TRUE`. If it says `FALSE`, run your workspace through Section 9 first.
+
+```{r}
+#| label: read-table
+#| eval: !expr has_table
+
+panels <- read_csv(table_file, show_col_types = FALSE) %>%
+  mutate(filename          = as.character(filename),   # text, even if your file names are only numbers
+         text_for_analysis = replace_na(text_for_analysis, ""),
+         analysis_source   = replace_na(analysis_source, "none"))
+```
+
+### Panels you translated outside DeepL
+
+If some panels have no English in your table (because DeepL didn't translate them, or you translated them another way), you can add those translations here. The first time this chunk runs, it creates `data/tanglertpaibul/other-translations.csv`, with one row for every photo that has no text to analyze, and the text OCR found on it (`text_native`) when your table has it. It never overwrites the file, so your typing is safe.
+
+Open the file in Excel, paste each panel's translation into `translation`, and write the tool you used in `tool` (for example, "Google Translate"). Save it as **CSV UTF-8**, so Turkish characters survive. When you run the chunk again, your translations become the `text_for_analysis` of those photos. Leave a row empty to skip it.
+
+Use one translation tool if you can. If you use two, say which panels came from which, because Part 3 can pick up differences between the tools as if they were differences between the museums.
+
+```{r}
+#| label: other-translations
+#| eval: !expr has_table
+
+other_file <- file.path(datadir, "other-translations.csv")
+
+if (!file.exists(other_file)) {
+  template <- panels %>%
+    filter(text_for_analysis == "") %>%
+    mutate(translation = "", tool = "")
+  if ("text_native" %in% names(template)) {
+    template <- template %>% select(filename, museum, text_native, translation, tool)
+  } else {
+    template <- template %>% select(filename, museum, translation, tool)
+  }
+  write_excel_csv(template, other_file)   # Excel-friendly UTF-8, as in your workspace
+}
+
+other_translations <- read_csv(other_file, col_types = cols(.default = "c")) %>%
+  filter(!is.na(translation), translation != "") %>%
+  mutate(tool = replace_na(tool, "other translation")) %>%
+  select(filename, translation, tool)
+
+panels <- panels %>%
+  left_join(other_translations, by = "filename") %>%
+  mutate(use_other         = !is.na(translation),
+         text_for_analysis = if_else(use_other, translation, text_for_analysis),
+         analysis_source   = if_else(use_other, tool, analysis_source)) %>%
+  select(-translation, -tool, -use_other)
+
+nrow(other_translations)   # how many photos got a translation from the file
+```
+
+Now count the photos in each museum, and where each one's English comes from:
+
+```{r}
+#| label: sources-table
+#| eval: !expr has_table
+
+panels %>%
+  count(museum, analysis_source) %>%
+  pivot_wider(names_from = analysis_source, values_from = n, values_fill = 0)
+```
+
+Read this table before anything else. Three things to notice:
+
+- **Museum names.** Photos in the `unknown` row have no museum name. They are left out of every comparison from Part 2 on. Name them in your workspace (Section 4) and run it again.
+- **Small numbers.** A museum with ten photos can't say much on its own. Report how many photos each comparison rests on. Photos in the `none` column have no text to analyze.
+- **Where the English comes from.** `museum's English` counts panels the museum wrote in English; `DeepL translation` (and any other tool) counts panels you translated. If one museum's text is mostly the museum's own English and another's is mostly a translation, some differences between them will come from **who wrote the English**, not from the museums' stories. Keep that in mind in Parts 3 and 4.
+
+**Observe.** Which museums have enough photos with text to compare? Is any museum mostly translated?
+
+> 
+
+## 2. One text per panel
+
+Your workspace saves two kinds of English: `english_all` holds the museum's English **and** the DeepL translation of the same panel, so a bilingual panel is counted twice. `text_for_analysis` holds **one** English text per panel: the museum's own English when it has one, and DeepL's translation when it doesn't. This file uses `text_for_analysis` throughout.
+
+Split each panel into words, and drop stop words, numbers, and very short words. Photos without a museum name (`unknown`) are left out here, so they don't count as a museum of their own.
+
+OCR also leaves **fragments** that look like short words: your first draft's topic model had topics made of "pee," "bee," "aaa," "sss" and "ere." `looks_like_ocr_junk()` catches most of them with two rules:
+
+-   **Fewer than three different letters** ("pee," "aaa," "ere"). Real words like "see" go too, which costs little.
+-   **Three letters, and not in the English word list** your workspace uses to sort lines by language (`parts_of_speech`, Section 7). "War," "son" and "sun" stay; "aes," "pai" and "ees" go.
+
+The rules miss some fragments: "thi" and "les" are in the English word list as abbreviations, so they stay, and longer fragments do too. Those, and names the rules catch by mistake, are up to you: add words to drop to `my_stopwords`, and words to keep to `my_keepwords`.
+
+```{r}
+#| label: words
+#| eval: !expr has_table
+
+my_stopwords <- c("museum")    # words to drop: words every museum uses, and fragments the rules miss (e.g. "thi", "les")
+my_keepwords <- character()    # words the junk rules drop but you want to keep, e.g. c("thi")
+
+english_words <- unique(str_to_lower(parts_of_speech$word))   # the English word list from your workspace
+
+looks_like_ocr_junk <- function(word) {
+  different_letters <- vapply(str_split(word, ""), function(letters) length(unique(letters)), integer(1))
+  junk <- different_letters < 3 |                             # "pee", "aaa", "ere"
+    (str_length(word) == 3 & !(word %in% english_words))      # "aes", "pai", "ees"
+  junk & !(word %in% my_keepwords)
+}
+
+all_words <- panels %>%
+  filter(text_for_analysis != "", museum != "unknown") %>%   # photos with text and a museum name
+  select(filename, museum, text_for_analysis) %>%
+  unnest_tokens(word, text_for_analysis) %>%
+  anti_join(stop_words, by = "word") %>%
+  filter(!word %in% my_stopwords,
+         !str_detect(word, "\\d"),
+         str_length(word) >= 3)
+
+panel_words <- all_words %>% filter(!looks_like_ocr_junk(word))
+
+# how many words each museum contributes, and how many the junk rules removed
+all_words %>%
+  mutate(junk = looks_like_ocr_junk(word)) %>%
+  group_by(museum) %>%
+  summarize(words_kept = sum(!junk), words_removed = sum(junk))
+
+sum(panels$museum == "unknown")   # photos left out because they have no museum name
+
+has_museums <- n_distinct(panel_words$museum) >= 2   # Part 3 needs at least two museums
+has_museums
+```
+
+`has_museums` should say `TRUE`. If it says `FALSE`, fewer than two museums have names and text: name your museums in your workspace (Section 4), run it again, then run this file again.
+
+Check what the rules removed. If a real word or name is in this list, add it to `my_keepwords` and run the chunk again:
+
+```{r}
+#| label: junk-check
+#| eval: !expr has_table
+
+all_words %>%
+  filter(looks_like_ocr_junk(word)) %>%
+  count(word, sort = TRUE) %>%
+  head(30)
+```
+
+Report the number of words removed in your methods section: it's part of how you cleaned your data.
+
+**Observe.** Look at the most frequent words that remain with `panel_words %>% count(word, sort = TRUE)`. Which are OCR junk the rules missed, or words every museum uses? Add them to `my_stopwords` and run the chunks again.
+
+> 
+
+## 3. What sets each museum apart: TF-IDF
+
+As in Exercise 5, TF-IDF finds the words that are common in one document but rare in the others. Here **each museum's panels together are one document**, so the chart shows the words each museum's story uses that the other museums' stories don't. Words every museum uses ("war," "history") score low, however often they appear.
+
+```{r}
+#| label: tfidf
+#| eval: !expr has_table && has_museums
+#| fig-width: 10
+#| fig-height: 6
+
+if (!has_museums) stop("TF-IDF needs at least two museums. Name your museums in your workspace (Section 4), run it again, then run this file again.")
+
+distinctive <- panel_words %>%
+  count(museum, word) %>%
+  bind_tf_idf(word, museum, n) %>%
+  filter(tf_idf > 0) %>%   # words every museum uses score 0: leave them out
+  group_by(museum) %>%
+  slice_max(tf_idf, n = 10, with_ties = FALSE) %>%
+  ungroup()
+
+tfidf_chart <- distinctive %>%
+  mutate(word = reorder_within(word, tf_idf, museum)) %>%
+  ggplot(aes(x = tf_idf, y = word)) +
+  geom_col(fill = "grey40") +
+  scale_y_reordered() +
+  facet_wrap(vars(museum), scales = "free_y", labeller = label_wrap_gen(width = 30)) +   # wrap long museum names
+  labs(title = "REPLACE-ME: your claim in a sentence",
+       subtitle = "The 10 words most distinctive of each museum's panels (TF-IDF)",
+       x = "TF-IDF", y = NULL,
+       caption = "Source: my photographs of exhibit panels; OCR with Tesseract; non-English panels translated with DeepL.") +
+  theme_minimal()
+
+ggsave(file.path(outdir, "distinctive-words-by-museum.png"), tfidf_chart, width = 10, height = 6, bg = "white")
+
+tfidf_chart
+```
+
+TF-IDF needs at least two museums: with only one, every word appears in "every" document and scores zero.
+
+Go back and replace the title with your claim. Then, with the chunk below,  check three of the distinctive words in context.
+
+```{r}
+#| label: in-context
+#| eval: !expr has_table
+
+check_word <- "REPLACE-ME"   # a word from the chart
+
+panels %>%
+  filter(str_detect(str_to_lower(text_for_analysis), fixed(check_word))) %>%
+  select(museum, filename, analysis_source, text_for_analysis) %>%
+  head(5)
+```
+
+**Observe.** Is each distinctive word really about the museum's story, or a name, a place, or an OCR error?
+
+> 
+
+## 4. Your word lists, museum by museum
+
+TF-IDF lets the panels suggest words. Your question also needs words **you** choose: words about violence, about memory, and about groups of people. Counting groups of people matters because the everyday people in these exhibits are often unnamed ("women," "workers," "martyrs"), so named entity recognition would miss them.
+
+The lists below are a starting point. **They're your categories**: add, remove and rename as you read the panels, and add a new list if you need one (for example, words about the nation). Each word must be written the way it appears after `unnest_tokens()`: lower case, one word.
+
+```{r}
+#| label: word-lists
+
+word_lists <- tribble(
+  ~list,      ~words,
+  "violence", "war, wars, killed, killing, massacre, violence, attack, attacks, bombing, bomb, coup, forced, mobilization, occupation, invasion, death, deaths, died, torture",
+  "memory",   "memory, memories, memorial, remember, remembered, commemorate, commemoration, honor, honour, legacy, heritage, tribute, mourning",
+  "people",   "women, woman, mothers, mother, workers, laborers, soldiers, civilians, martyrs, martyr, children, families, victims, heroes, people, citizens, students"
+) %>%
+  separate_rows(words, sep = ", ") %>%   # one row per word
+  rename(word = words)
+
+write_csv(word_lists, file.path(datadir, "word-lists.csv"))
+
+word_lists %>% count(list)
+```
+
+Now count each list's words in each museum's panels, **per 1,000 words**, so a museum with more photos doesn't win by size:
+
+```{r}
+#| label: list-counts
+#| eval: !expr has_table
+#| fig-width: 9
+#| fig-height: 5
+
+words_per_museum <- panel_words %>% count(museum, name = "total_words")
+
+list_rates <- panel_words %>%
+  inner_join(word_lists, by = "word") %>%
+  count(museum, list) %>%
+  complete(museum = words_per_museum$museum, list = unique(word_lists$list), fill = list(n = 0)) %>%
+  left_join(words_per_museum, by = "museum") %>%
+  mutate(per_1000 = round(1000 * n / total_words, 1))
+
+list_rates %>%
+  select(museum, list, per_1000) %>%
+  pivot_wider(names_from = list, values_from = per_1000)
+
+list_chart <- ggplot(list_rates, aes(x = per_1000, y = museum, fill = list)) +
+  geom_col(position = "dodge") +   # side by side, not stacked
+  labs(title = "REPLACE-ME: your claim, as a sentence",
+       subtitle = "Words from each list per 1,000 words of panel text",
+       x = "Per 1,000 words", y = NULL, fill = "Word list") +
+  theme_minimal()
+
+ggsave(file.path(outdir, "word-lists-by-museum.png"), list_chart, width = 9, height = 5, bg = "white")
+
+list_chart
+```
+
+Which words did each list actually match? A list can be driven by a single word:
+
+```{r}
+#| label: list-words
+#| eval: !expr has_table
+
+panel_words %>%
+  inner_join(word_lists, by = "word") %>%
+  count(museum, list, word, sort = TRUE) %>%
+  group_by(museum, list) %>%
+  slice_head(n = 5)
+```
+
+**Take notes here.** Which museum speaks most about people, and which groups? Does any museum speak of violence without naming who did it, or who suffered it? Read two panels that match the "people" list in each museum.
+
+> 
+
+## 5. Mission statements
+
+Your question compares what each museum shows with what it says it's for, so this part is the heart of your project. For each museum, take the mission statement you quoted in your first draft (from the museum's website, a brochure, or an entrance panel; for the Istanbul museum, the website text that describes its purpose) and save it as a plain text file in `data/tanglertpaibul/mission/`, **in English** (translate it with DeepL, as in your workspace, if you need to), and list it below with the museum's name spelled exactly as in your table.
+
+```{r}
+#| label: mission-settings
+
+mission_dir <- file.path(datadir, "mission")
+dir.create(mission_dir, showWarnings = FALSE)
+
+missions <- tribble(
+  ~museum,      ~file,
+  "REPLACE-ME", "REPLACE-ME.txt"
+) %>%
+  filter(file.exists(file.path(mission_dir, file)))   # keep only statements you've saved
+
+has_missions <- has_table && nrow(missions) > 0
+
+missions
+```
+
+For each museum with a statement, this compares the statement's words with the panels' words: how many of the statement's words appear in the panels at all, and the words most distinctive of the statement compared with the panels.
+
+```{r}
+#| label: mission-compare
+#| eval: !expr has_missions
+#| fig-width: 10
+#| fig-height: 6
+
+mission_words <- tibble()
+for (i in seq_len(nrow(missions))) {
+  statement <- read_file(file.path(mission_dir, missions$file[i]))
+  these_words <- tibble(museum = missions$museum[i], text = statement) %>%
+    unnest_tokens(word, text) %>%
+    anti_join(stop_words, by = "word") %>%
+    filter(!word %in% my_stopwords, !str_detect(word, "\\d"), str_length(word) >= 3,
+           !looks_like_ocr_junk(word))   # the same rules as the panels, so both are counted alike
+  mission_words <- bind_rows(mission_words, these_words)
+}
+
+# How many of the statement's words appear anywhere in that museum's panels?
+mission_overlap <- tibble()
+for (this_museum in unique(mission_words$museum)) {
+  statement_vocab <- unique(mission_words$word[mission_words$museum == this_museum])   # the statement's words
+  panel_vocab     <- unique(panel_words$word[panel_words$museum == this_museum])       # the panels' words
+  shared          <- intersect(statement_vocab, panel_vocab)
+  mission_overlap <- bind_rows(mission_overlap, tibble(
+    museum = this_museum,
+    statement_words = length(statement_vocab),
+    also_in_panels = length(shared),
+    percent = round(100 * length(shared) / length(statement_vocab), 1),
+    missing_from_panels = paste(head(setdiff(statement_vocab, panel_vocab), 15), collapse = ", ")
+  ))
+}
+mission_overlap
+
+# Distinctive words of each statement compared with its museum's panels
+statement_vs_panels <- bind_rows(
+  mission_words %>% mutate(source = "Mission statement"),
+  panel_words %>% filter(museum %in% missions$museum) %>% mutate(source = "Panels") %>% select(museum, word, source)
+) %>%
+  mutate(document = paste(museum, source, sep = ": ")) %>%
+  count(museum, document, word) %>%
+  bind_tf_idf(word, document, n) %>%
+  filter(tf_idf > 0) %>%
+  group_by(document) %>%
+  slice_max(tf_idf, n = 8, with_ties = FALSE) %>%
+  ungroup()
+
+statement_vs_panels %>%
+  mutate(word = reorder_within(word, tf_idf, document)) %>%
+  ggplot(aes(x = tf_idf, y = word)) +
+  geom_col(fill = "grey40") +
+  scale_y_reordered() +
+  facet_wrap(vars(document), scales = "free_y", ncol = 2, labeller = label_wrap_gen(width = 40)) +
+  labs(title = "What the mission statement says, and what the panels say",
+       x = "TF-IDF", y = NULL) +
+  theme_minimal()
+```
+
+A mission statement is a few hundred words, and the panels may be thousands, so read the statement itself next to these numbers. The `missing_from_panels` column is often the most telling: what the museum says it's for, but never puts on a wall.
+
+> 
+
+## 6. A map of the museums
+
+Each museum's location is the middle of its photos' GPS coordinates. The map is for your introduction: where each museum is, and how many photos you took there. Click a marker for details.
+
+```{r}
+#| label: museum-map
+#| eval: !expr has_table
+
+museum_places <- panels %>%
+  filter(!is.na(GPSLatitude), !is.na(GPSLongitude), museum != "unknown") %>%
+  group_by(museum) %>%
+  summarize(lat = median(GPSLatitude),
+            long = median(GPSLongitude),
+            photos = n(),
+            first_visit = min(date_taken, na.rm = TRUE))
+
+museum_places
+```
+
+```{r}
+museum_map <- leaflet(museum_places) %>%
+  addProviderTiles(providers$Esri.WorldGrayCanvas) %>%   # same base map as Exercise 7
+  addCircleMarkers(lng = ~long, lat = ~lat,
+                   radius = ~sqrt(photos) * 3,   # bigger circle, more photos
+                   color = "#6D2E46", fillOpacity = 0.8, stroke = FALSE,
+                   label = ~museum,
+                   popup = ~paste0("<b>", museum, "</b><br>",
+                                   photos, " photos<br>",
+                                   "Visited ", first_visit))
+
+
+htmlwidgets::saveWidget(museum_map, file.path(outdir, "museum-map.html"))
+unlink(file.path(outdir, "museum-map_files"), recursive = TRUE)
+
+museum_map
+```
+
+Inside `leaflet` functions, a `~` in front of a column name means "take this from the table," as in Exercise 7.
+
+## 7. Optional: a small database of museums and events
+
+This part is **optional.** I know we've talked about a possible database for your project and how relational entity modeling would look like. This step lets you experiment with that idea.
+
+Your project has two periods: the period of the **events** (wars, occupation, forced mobilization, a coup), and the period when each **museum** was made and remade. Your photo table can't hold both, because one museum remembers several events, and one event can appear in more than one museum. That's a **many-to-many** relationship, like the ones we saw in Exercise 1 and in Freedom on the Move's tables. The standard way to store it is three small tables:
+
+| Table | One row is | Key |
+|------------------------|------------------------|------------------------|
+| `museums.csv` | a museum: city, country, year opened, year renovated, who runs it, link to its mission statement | `museum` |
+| `events.csv` | an event: start and end years, place | `event` |
+| `museum_events.csv` | one museum remembering one event | `museum` + `event` |
+
+The keys are the museum's name, spelled exactly as in your photo table, and the event's name, spelled the same way in `events.csv` and `museum_events.csv`.
+
+The chunk below creates the three files the first time you run it, with one row per museum already filled in from your photo table. It never overwrites them, so your typing is safe. Open them in RStudio or Excel and fill them in from your sources: the museums' websites, Chavez, Norimatsu and Dilmaç.
+
+```{r}
+#| label: db-templates
+#| eval: !expr has_table
+
+museums_file       <- file.path(datadir, "museums.csv")
+events_file        <- file.path(datadir, "events.csv")
+museum_events_file <- file.path(datadir, "museum_events.csv")
+
+if (!file.exists(museums_file)) {
+  panels %>%
+    distinct(museum) %>%
+    filter(museum != "unknown") %>%
+    mutate(city = NA, country = NA, opened = NA, renovated = NA, run_by = NA, mission_url = NA) %>%
+    write_csv(museums_file, na = "")   # empty cells, ready to fill in
+}
+if (!file.exists(events_file)) {
+  tibble(event = character(), start_year = numeric(), end_year = numeric(), place = character()) %>%
+    write_csv(events_file)
+}
+if (!file.exists(museum_events_file)) {
+  tibble(museum = character(), event = character()) %>%
+    write_csv(museum_events_file)
+}
+```
+
+Once you've filled them in, read them and **check the keys**: every museum and every event in the link table must exist in its own table, or a join will silently drop it.
+
+```{r}
+#| label: db-read
+#| eval: !expr has_table
+
+museums       <- read_csv(museums_file, show_col_types = FALSE)
+events        <- read_csv(events_file, show_col_types = FALSE)
+museum_events <- read_csv(museum_events_file, show_col_types = FALSE)
+
+has_db <- nrow(events) > 0 && nrow(museum_events) > 0 && any(!is.na(museums$opened))
+
+# link rows whose museum or event isn't spelled the same as in its own table
+museum_events %>% anti_join(museums, by = "museum")
+museum_events %>% anti_join(events, by = "event")
+
+has_db
+```
+
+Both checks should print empty tables. If they don't, fix the spelling in `museum_events.csv`.
+
+Now join the three tables and put the two periods on one chart: each line is an event a museum remembers, and the dots are when the museum opened and was renovated.
+
+```{r}
+#| label: db-chart
+#| eval: !expr has_table && exists("has_db") && has_db
+#| fig-width: 10
+#| fig-height: 5
+
+two_periods <- museum_events %>%
+  left_join(events, by = "event") %>%
+  left_join(museums, by = "museum")
+
+museum_dates <- museums %>%
+  select(museum, opened, renovated) %>%
+  pivot_longer(c(opened, renovated), names_to = "date_type", values_to = "year") %>%
+  filter(!is.na(year))
+
+two_periods_chart <- ggplot() +
+  geom_segment(data = two_periods,
+               aes(x = start_year, xend = end_year + 1, y = museum, yend = museum),   # + 1 so a one-year event still shows
+               linewidth = 4, color = "grey70") +
+  geom_text(data = two_periods,
+            aes(x = (start_year + end_year) / 2, y = museum, label = event),
+            vjust = -1.2, size = 3) +
+  geom_point(data = museum_dates, aes(x = year, y = museum, shape = date_type), size = 3) +
+  scale_y_discrete(labels = label_wrap_gen(width = 30)) +
+  scale_x_continuous(expand = expansion(mult = 0.1)) +   # room for labels at the edges
+  labs(title = "REPLACE-ME: your claim, as a sentence",
+       subtitle = "Grey bars: the events each museum remembers. Points: when the museum opened and was renovated.",
+       x = NULL, y = NULL, shape = NULL) +
+  theme_minimal()
+
+ggsave(file.path(outdir, "two-periods.png"), two_periods_chart, width = 10, height = 5, bg = "white")
+
+two_periods_chart
+```
+
+**Observe.** How long after each event did its museum open? Did a renovation follow a political change in the country? This chart gives you the "when" of each museum's story; your sources have to give you the "why."
+
+> 
+
+**One more modeling question, for your methods section.** A photo isn't a panel: one panel can span two photos, and one photo can catch parts of two panels. Your workspace treats each photo as one document. Make sure to say this explicitly in your final draft when discussing your methods, and say whether it matters for your counts.
+
+Write any thoughts, notes, and other observations here:
+
+> 
+
+## 8. Thinking like a historian about this analysis
+
+- **Your photos are a sample.** You photographed what caught your eye, in the rooms you visited. Say how you chose what to photograph, and what a museum's text may contain that your photos don't.
+- **The English is a filter.** Every number here counts English words: the museum's English for foreign visitors, or a translation of the local text (DeepL's, or another tool's from Part 1). Your workspace's comparison of the two versions (its last section) shows how much they can differ. Say which you used for each museum.
+- **Counts miss what panels leave unsaid.** A museum can tell a story of violence without naming who did it. Counting words finds what's on the exhibit, but only close reading can point to what's missing.
+- **Your word lists are an argument.** Report them (`word-lists.csv`), and check whether your results hold when you move a word from one list to another.
+- **Why not Topic modeling:** Your workspace has a first topic model, the one in your first draft. With a few dozen panels per museum, topics are unstable, OCR fragments form topics of their own, and a topic can't be tied to a museum without another step. TF-IDF and your word lists, with close reading, are the stronger evidence for this project and the question you are asking.
+
+**Commit** this `.qmd` file, `data/tanglertpaibul/word-lists.csv`, `data/tanglertpaibul/other-translations.csv` (if you used it), any mission statements in `data/tanglertpaibul/mission/`, the three database tables (if you made them), and the charts and map in `output/tanglertpaibul/`. Your photos stay off GitHub.
