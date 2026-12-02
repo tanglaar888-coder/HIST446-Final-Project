@@ -920,7 +920,7 @@ words <- tokens %>%
 words %>% count(word, sort = TRUE)
 ```
 ```{r}
-# Chunk 7
+# Chunk 7 tf-idf
 dtm <- words %>%
   add_count(word, name = "total") %>%   # how often each word appears in the corpus
   filter(total >= 25) %>%
