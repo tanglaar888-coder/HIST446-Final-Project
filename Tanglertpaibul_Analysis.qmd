@@ -260,7 +260,7 @@ Go back and replace the title with your claim. Then, with the chunk below,  chec
 #| label: in-context
 #| eval: !expr has_table
 
-check_word <- "REPLACE-ME"   # a word from the chart
+check_word <- "violence"   # a word from the chart
 
 panels %>%
   filter(str_detect(str_to_lower(text_for_analysis), fixed(check_word))) %>%
