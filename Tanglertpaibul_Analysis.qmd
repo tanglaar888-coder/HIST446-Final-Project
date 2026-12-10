@@ -160,7 +160,7 @@ The rules miss some fragments: "thi" and "les" are in the English word list as a
 #| label: words
 #| eval: !expr has_table
 
-my_stopwords <- c("museum")    # words to drop: words every museum uses, and fragments the rules miss (e.g. "thi", "les")
+my_stopwords <- c("museum", "phra", "sampheng", "yaowarat", "fri", "wed", "maha", "krung", "Nguyen", "thanh", "mitsui", "cheng", "chen", "highness", "chao", "abd")    # words to drop: words every museum uses, and fragments the rules miss (e.g. "thi", "les")
 my_keepwords <- character()    # words the junk rules drop but you want to keep, e.g. c("thi")
 
 english_words <- unique(str_to_lower(parts_of_speech$word))   # the English word list from your workspace
@@ -244,7 +244,7 @@ tfidf_chart <- distinctive %>%
   labs(title = "REPLACE-ME: your claim in a sentence",
        subtitle = "The 10 words most distinctive of each museum's panels (TF-IDF)",
        x = "TF-IDF", y = NULL,
-       caption = "Source: my photographs of exhibit panels; OCR with Tesseract; non-English panels translated with DeepL.") +
+       caption = "Source: my photographs of exhibit panels; OCR with Tesseract; non-English panels translated with DeepL and Turkish text translated with Google translate.") +
   theme_minimal()
 
 ggsave(file.path(outdir, "distinctive-words-by-museum.png"), tfidf_chart, width = 10, height = 6, bg = "white")
@@ -260,7 +260,7 @@ Go back and replace the title with your claim. Then, with the chunk below,  chec
 #| label: in-context
 #| eval: !expr has_table
 
-check_word <- "violence"   # a word from the chart
+check_word <- "coup"   # a word from the chart
 
 panels %>%
   filter(str_detect(str_to_lower(text_for_analysis), fixed(check_word))) %>%
@@ -283,9 +283,9 @@ The lists below are a starting point. **They're your categories**: add, remove a
 
 word_lists <- tribble(
   ~list,      ~words,
-  "violence", "war, wars, killed, killing, massacre, violence, attack, attacks, bombing, bomb, coup, forced, mobilization, occupation, invasion, death, deaths, died, torture",
+  "violence", "war, wars, killed, killing, massacre, violence, attack, attacks, battle, bombing, bomb, coup, forced, forcibily mobilization, mobilized, occupation, invasion, death, deaths, died, torture, rebellion, resistance, comfort",
   "memory",   "memory, memories, memorial, remember, remembered, commemorate, commemoration, honor, honour, legacy, heritage, tribute, mourning",
-  "people",   "women, woman, mothers, mother, workers, laborers, soldiers, civilians, martyrs, martyr, children, families, victims, heroes, people, citizens, students"
+  "people",   "women, woman, mothers, mother, workers, laborers, soldiers, civilians, martyrs, martyr, children, families, victims, heroes, people, citizens, students, enemy, enemies"
 ) %>%
   separate_rows(words, sep = ", ") %>%   # one row per word
   rename(word = words)
