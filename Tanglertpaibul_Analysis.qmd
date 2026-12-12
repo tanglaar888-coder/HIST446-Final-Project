@@ -160,7 +160,7 @@ The rules miss some fragments: "thi" and "les" are in the English word list as a
 #| label: words
 #| eval: !expr has_table
 
-my_stopwords <- c("museum", "phra", "sampheng", "yaowarat", "fri", "wed", "maha", "krung", "Nguyen", "thanh", "mitsui", "cheng", "chen", "highness", "chao", "abd")    # words to drop: words every museum uses, and fragments the rules miss (e.g. "thi", "les")
+my_stopwords <- c("museum", "fri", "wed", "abd", "les", "rkiye")    # words to drop: words every museum uses, and fragments the rules miss (e.g. "thi", "les")
 my_keepwords <- character()    # words the junk rules drop but you want to keep, e.g. c("thi")
 
 english_words <- unique(str_to_lower(parts_of_speech$word))   # the English word list from your workspace
@@ -241,7 +241,7 @@ tfidf_chart <- distinctive %>%
   geom_col(fill = "grey40") +
   scale_y_reordered() +
   facet_wrap(vars(museum), scales = "free_y", labeller = label_wrap_gen(width = 30)) +   # wrap long museum names
-  labs(title = "REPLACE-ME: your claim in a sentence",
+  labs(title = "Museum's distinctivness including people and place names",
        subtitle = "The 10 words most distinctive of each museum's panels (TF-IDF)",
        x = "TF-IDF", y = NULL,
        caption = "Source: my photographs of exhibit panels; OCR with Tesseract; non-English panels translated with DeepL and Turkish text translated with Google translate.") +
@@ -283,9 +283,9 @@ The lists below are a starting point. **They're your categories**: add, remove a
 
 word_lists <- tribble(
   ~list,      ~words,
-  "violence", "war, wars, killed, killing, massacre, violence, attack, attacks, battle, bombing, bomb, coup, forced, forcibily mobilization, mobilized, occupation, invasion, death, deaths, died, torture, rebellion, resistance, comfort",
-  "memory",   "memory, memories, memorial, remember, remembered, commemorate, commemoration, honor, honour, legacy, heritage, tribute, mourning",
-  "people",   "women, woman, mothers, mother, workers, laborers, soldiers, civilians, martyrs, martyr, children, families, victims, heroes, people, citizens, students, enemy, enemies"
+  "violence", "war, wars, killed, genocide, killing, massacre, violence, attack, attacks, battle, bombing, bomb, coup, forced, forcibily mobilization, mobilized, occupation, invasion, death, deaths, died, torture, rebellion, resistance, comfort, trauma, traumatic, weapon, weapons, gun, guns, bullet, bullets, swords, sword, machete",
+  "memory",   "memory, memories, memorial, remember, remembered, commemorate, commemoration, honor, honour, legacy, heritage, tribute, mourning, reminiscent, similar, martyr, anniversary, monument, sacrifice, bereaved, bereave",
+  "people",   "women, woman, mothers, mother, workers, laborers, soldiers, civilians, martyrs, martyr, children, families, victims, heroes, people, citizens, students, enemy, enemies, victim, casualties, casualty"
 ) %>%
   separate_rows(words, sep = ", ") %>%   # one row per word
   rename(word = words)
@@ -318,7 +318,7 @@ list_rates %>%
 
 list_chart <- ggplot(list_rates, aes(x = per_1000, y = museum, fill = list)) +
   geom_col(position = "dodge") +   # side by side, not stacked
-  labs(title = "REPLACE-ME: your claim, as a sentence",
+  labs(title = "How Museums memorialize?",
        subtitle = "Words from each list per 1,000 words of panel text",
        x = "Per 1,000 words", y = NULL, fill = "Word list") +
   theme_minimal()
@@ -357,7 +357,9 @@ dir.create(mission_dir, showWarnings = FALSE)
 
 missions <- tribble(
   ~museum,      ~file,
-  "REPLACE-ME", "REPLACE-ME.txt"
+  "Memory July 15 Museum", "15memory_museum.txt",
+  "National Museum of Forced Mobilization under Japanese Occupation", "Forced_mobilization_museum.txt",
+  "Vietnamese Women's Museum", "Vietnamese_womens_museum.txt"
 ) %>%
   filter(file.exists(file.path(mission_dir, file)))   # keep only statements you've saved
 
@@ -420,7 +422,7 @@ statement_vs_panels %>%
   geom_col(fill = "grey40") +
   scale_y_reordered() +
   facet_wrap(vars(document), scales = "free_y", ncol = 2, labeller = label_wrap_gen(width = 40)) +
-  labs(title = "What the mission statement says, and what the panels say",
+  labs(title = "What the purpose statements says, and what the panels say",
        x = "TF-IDF", y = NULL) +
   theme_minimal()
 ```
